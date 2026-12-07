@@ -126,7 +126,8 @@ function asListed(d: PubDetail): ListedPub | null {
 }
 
 /** Published posts, newest first: the org's listing, plus posts with SI here that the
- * listing leaves out (a post that wasn't attached to the organisation on The Stacks). */
+ * listing doesn't show yet. A new post can be missing from the listing (and have no orgs on
+ * its own record) for a while after release, as linus was on 2026-12-07. */
 async function stacksPublications(env: Env, siSlugs: Iterable<string>): Promise<Publication[]> {
   const listed: ListedPub[] = [];
   for (let page = 1; page <= 10; page++) {
