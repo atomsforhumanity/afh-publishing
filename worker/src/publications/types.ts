@@ -98,6 +98,7 @@ export interface Publication {
   numComments: number;
   stats: Record<string, number> | null;
   detailsKnown: boolean; // false when The Stacks didn't return the post's own record
+  siLinks: { slug: string; version: number }[]; // SI here that the post's latest version links to
 }
 
 export type SiteName = "live" | "staging";
