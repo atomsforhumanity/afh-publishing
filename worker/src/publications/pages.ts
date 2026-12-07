@@ -373,9 +373,17 @@ function siSection(slug: string, releases: Release[], shared: SharedSI[], pub: P
           .map((f) => `<li><a href="${siHref(r)}${esc(encodePath(f.path))}">${esc(f.title ? f.title.split(" · ")[0] : f.path)}</a> <span class="muted mono">${esc(f.path)}</span></li>`)
           .join("")}</ul>`
       : "";
-    const goes = sv
-      ? `Goes with version ${r.version} of the publication${sv.doi ? ` (<a class="mono" href="${esc(doiUrl(sv.doi))}">doi:${esc(sv.doi)}</a>)` : ""}.`
-      : pub?.detailsKnown
+    const doiNote = (x?: { doi: string | null }) => (x?.doi ? ` (<a class="mono" href="${esc(doiUrl(x.doi))}">doi:${esc(x.doi)}</a>)` : "");
+    // What the post links to wins over the numbering convention (SI vN with post vN).
+    const linked = (pub?.siLinks ?? []).filter((l) => l.slug === r.slug).map((l) => l.version);
+    const current = pub?.versions.find((x) => x.versionNumber === pub.latestVersion);
+    const goes = pub && linked.includes(r.version)
+      ? `Linked from version ${pub.latestVersion} of the publication${doiNote(current)}.`
+      : pub && linked.length && (!sv || sv.versionNumber === pub.latestVersion)
+        ? `Not linked from the publication, which links to SI version ${Math.max(...linked)}.`
+        : sv
+          ? `Goes with version ${r.version} of the publication${doiNote(sv)}.`
+          : pub?.detailsKnown
         ? `For version ${r.version} of the publication, not yet released on The Stacks.`
         : `For version ${r.version} of the publication.`;
     const covers = (r.covers ?? []).length

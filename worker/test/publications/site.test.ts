@@ -432,6 +432,33 @@ describe("review fixes", () => {
     expect(body).not.toContain("not yet released on The Stacks");
     expect(body).toContain("For version 1 of the publication.");
   });
+
+  it("lists a published post with SI here that the org listing leaves out, and labels SI by the post's links", async () => {
+    const slug = "linus-electronic-structure-program";
+    await release(env.LIVE, slug, 1, "live");
+    await release(env.LIVE, slug, 2, "live", { feature: "figure-tour.html" });
+    await release(env.LIVE, "linus-draft-not-public", 1, "live");
+    details[slug] = {
+      publication: {
+        slug, title: "linus: a fast electronic structure program", subtitle: "Faster on CPUs and GPUs.", abstract: "A program.",
+        doi: "10.82153/zqeh-s710", createdAt: "2026-12-07T22:17:11.867Z", state: "PUBLISHED", versionNumber: 1,
+        tags: ["Resource", "Rust"], contributors: [ada], orgs: [], license: "CC BY",
+        versions: [{ versionNumber: 1, doi: "10.82153/zqeh-s710.1", createdAt: "2026-12-07T22:17:11.867Z", versionDesc: "" }],
+        body: `See [the SI](https://publications.afh.org/${slug}/v2/index.html) and [timings](https://publications.afh.org/${slug}/v2/gpu-timings-runs.html).`,
+      },
+    };
+    const home = await (await get(`${LIVE}/`)).text();
+    const featured = home.slice(home.indexOf("Latest publication"), home.indexOf("Latest publication") + 2000);
+    expect(featured).toContain("linus: a fast electronic structure program");
+    expect(home).not.toMatch(/class="chip k-resource none-yet"/);
+    expect(home).not.toContain("linus-draft-not-public");
+
+    const page = await (await get(`${LIVE}/${slug}/`)).text();
+    expect(page).not.toContain("isn't public on The Stacks yet");
+    expect(page).toContain("Linked from version 1 of the publication");
+    expect(page).toContain("Not linked from the publication, which links to SI version 2.");
+    expect(page).not.toContain("not yet released on The Stacks");
+  });
 });
 
 describe("machine-readable", () => {

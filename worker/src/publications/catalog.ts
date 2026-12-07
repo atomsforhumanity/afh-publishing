@@ -7,8 +7,8 @@ import type { SiteName, Catalog, Contributor, Env, LinkedAsset, MediaAsset, Publ
 const TTL_MS = 5 * 60_000;
 const SI_TTL_MS = 30_000;
 const MAX_DETAILS = 40; // publications whose full record is fetched per rebuild (subrequest budget)
+const MAX_UNLISTED = 20; // SI slugs outside the org listing looked up per rebuild
 
-// The Stacks' publication types, as authors pick them; the first tag carries it.
 // The Stacks' publication types, in the order its docs list them
 // (docs.thestacks.org, "Publication types"). Authors tag each post with its type.
 export const KINDS = [
@@ -58,7 +58,9 @@ interface ListedPub {
 }
 
 interface PubDetail {
-  publication: {
+  publication: Partial<Omit<ListedPub, "latestVersionNumber" | "numComments">> & {
+    versionNumber?: number | null;
+    body?: string | null;
     license?: string | null;
     versions?: StacksVersion[];
     mediaAssets?: MediaAsset[];
@@ -87,7 +89,45 @@ export function kindOf(tags: string[], slug: string): { kind: string; topics: st
   return { kind: fromSlug ?? "Publication", topics: tags };
 }
 
-async function stacksPublications(env: Env): Promise<Publication[]> {
+// Links in a post's text to SI on this site: publications.afh.org/<slug>/v<N>/...
+const SI_LINK = /https?:\/\/publications\.afh\.org\/([a-z0-9][a-z0-9-]*)\/v(\d+)\//g;
+
+export function siLinks(body: string | null | undefined): { slug: string; version: number }[] {
+  const seen = new Set<string>();
+  const out: { slug: string; version: number }[] = [];
+  for (const m of (body ?? "").matchAll(SI_LINK)) {
+    const key = `${m[1]}/${m[2]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ slug: m[1], version: Number(m[2]) });
+  }
+  return out;
+}
+
+const detailUrl = (env: Env, slug: string) => `${env.STACKS_API}/publications/p/${encodeURIComponent(slug)}`;
+
+/** The org listing's fields, read from a post's own record. */
+function asListed(d: PubDetail): ListedPub | null {
+  const p = d.publication;
+  if (!p.slug || !p.createdAt) return null;
+  return {
+    slug: p.slug,
+    title: p.title ?? null,
+    subtitle: p.subtitle ?? null,
+    abstract: p.abstract ?? null,
+    doi: p.doi ?? null,
+    createdAt: p.createdAt,
+    tags: p.tags ?? null,
+    contributors: p.contributors ?? null,
+    latestVersionNumber: Math.max(p.versionNumber ?? 1, ...(p.versions ?? []).map((v) => v.versionNumber)),
+    state: p.state ?? "",
+    numComments: null,
+  };
+}
+
+/** Published posts, newest first: the org's listing, plus posts with SI here that the
+ * listing leaves out (a post that wasn't attached to the organisation on The Stacks). */
+async function stacksPublications(env: Env, siSlugs: Iterable<string>): Promise<Publication[]> {
   const listed: ListedPub[] = [];
   for (let page = 1; page <= 10; page++) {
     const body = await getJson<{ items: ListedPub[]; pagination: { total: number; perPage: number } }>(
@@ -96,12 +136,22 @@ async function stacksPublications(env: Env): Promise<Publication[]> {
     listed.push(...body.items);
     if (listed.length >= body.pagination.total || body.items.length === 0) break;
   }
+  const inListing = new Set(listed.map((p) => p.slug));
+  const unlisted = [...new Set(siSlugs)].filter((slug) => !inListing.has(slug)).slice(0, MAX_UNLISTED);
+  const known = new Map<string, PubDetail>();
+  for (const d of await Promise.all(unlisted.map((slug) => getJson<PubDetail>(detailUrl(env, slug)).catch(() => null)))) {
+    const p = d && asListed(d);
+    if (d && p) {
+      listed.push(p);
+      known.set(p.slug, d);
+    }
+  }
   const pubs = listed
     .filter((p) => p.state === "PUBLISHED" && p.slug)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const details = await Promise.all(
-    pubs.slice(0, MAX_DETAILS).map((p) =>
-      getJson<PubDetail>(`${env.STACKS_API}/publications/p/${encodeURIComponent(p.slug)}`).catch(() => null),
+    pubs.map((p, i) =>
+      known.get(p.slug) ?? (i < MAX_DETAILS ? getJson<PubDetail>(detailUrl(env, p.slug)).catch(() => null) : undefined),
     ),
   );
   return pubs.map((p, i) => {
@@ -126,6 +176,7 @@ async function stacksPublications(env: Env): Promise<Publication[]> {
       numComments: p.numComments ?? 0,
       stats: d?.stats ?? null,
       detailsKnown: d !== undefined,
+      siLinks: siLinks(d?.body),
     };
   });
 }
@@ -232,7 +283,7 @@ export async function loadCatalog(env: Env, staging: boolean, now = Date.now()):
   const si = await loadSI(bucket, key, now);
   if (cached && now - cached.builtAt < TTL_MS) return { ...cached, si };
   try {
-    const publications = await stacksPublications(env);
+    const publications = await stacksPublications(env, si.keys());
     const catalog: Catalog = { publications, si, stacksOk: true, builtAt: now };
     caches.set(key, catalog);
     return catalog;
