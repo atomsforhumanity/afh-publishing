@@ -37,25 +37,25 @@ describe("releases written by the CLI", () => {
     const page = await get("/result-fixture-small/");
     expect(page.status).toBe(200);
     const body = await page.text();
-    expect(body).toContain('<iframe src="/result-fixture-small/v1/figure.html" title="Figure"');
-    expect(body).toContain('href="/result-fixture-small/v1/pages/p0.html">Page 0</a>');
-    const csv = await get("/result-fixture-small/v1/data/table.csv");
+    expect(body).toContain('<iframe src="/result-fixture-small/si/v1/figure.html" title="Figure"');
+    expect(body).toContain('href="/result-fixture-small/si/v1/pages/p0.html">Page 0</a>');
+    const csv = await get("/result-fixture-small/si/v1/data/table.csv");
     expect(csv.headers.get("content-type")).toBe("text/csv; charset=utf-8");
     expect(await csv.text()).toBe("a,b\n1,2\n");
   });
 
   it("serves a release whose file list is in _files.jsonl.gz", async () => {
-    const release = (await (await get("/result-fixture-large/v1/_release.json")).json()) as { files_list?: string; file_count: number };
+    const release = (await (await get("/result-fixture-large/si/v1/_release.json")).json()) as { files_list?: string; file_count: number };
     expect(release.files_list).toBe("_files.jsonl.gz");
     expect(release.file_count).toBe(8);
-    expect((await get("/result-fixture-large/v1/pages/p4.html")).status).toBe(200);
-    expect((await get("/result-fixture-large/v1/_files.jsonl.gz")).status).toBe(200);
-    expect(await (await get("/result-fixture-large/v1/pages/")).text()).toContain("p3.html");
+    expect((await get("/result-fixture-large/si/v1/pages/p4.html")).status).toBe(200);
+    expect((await get("/result-fixture-large/si/v1/_files.jsonl.gz")).status).toBe(200);
+    expect(await (await get("/result-fixture-large/si/v1/pages/")).text()).toContain("p3.html");
   });
 
   it("links the publication the SI covers to the pages it cites", async () => {
     const body = await (await get("/observation-fixture-other/")).text();
     expect(body).toContain("Shared SI, version 1");
-    expect(body).toContain('href="/result-fixture-small/v1/data/table.csv"');
+    expect(body).toContain('href="/result-fixture-small/si/v1/data/table.csv"');
   });
 });

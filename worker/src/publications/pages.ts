@@ -171,7 +171,10 @@ function layout(v: View, opts: { title: string; body: string; description?: stri
   });
 }
 
-const siHref = (r: Release) => `/${r.slug}/v${r.version}/`;
+/** Where SI version N of a slug is served. The bucket keeps it under `<slug>/v<N>/`, and the
+ * old address of that form redirects here. */
+export const siPath = (slug: string, version: number) => `/${slug}/si/v${version}/`;
+const siHref = (r: Release) => siPath(r.slug, r.version);
 
 /** A page within an SI version, with an optional #anchor: the path encoded, the anchor kept. */
 function pageHref(page: string): string {
@@ -503,7 +506,7 @@ export interface ListEntry {
 
 export function listing(release: Release, dir: string, entries: ListEntry[], pub: Publication | null, v: View, truncated = false): string {
   const prefix = dir ? `${dir}/` : "";
-  const base = `/${release.slug}/v${release.version}/${prefix}`;
+  const base = `${siHref(release)}${prefix}`;
   const rows = [...entries]
     .sort((x, y) => Number(y.isDir) - Number(x.isDir) || x.name.localeCompare(y.name))
     .map(
@@ -516,7 +519,7 @@ export function listing(release: Release, dir: string, entries: ListEntry[], pub
 <p class="eyebrow">Supporting information · version ${release.version}</p>
 <h1 class="long mono">/${esc(prefix || "")}</h1>
 <div class="table-wrap" style="margin-top:2rem"><table><thead><tr><th>Name</th><th>Size</th></tr></thead><tbody>${rows}</tbody></table></div>
-${truncated ? `<p class="muted">Showing the first 1,000 entries. Every file is listed in <a href="/${esc(release.slug)}/v${release.version}/${esc(release.files_list ?? "_files.jsonl.gz")}">${esc(release.files_list ?? "_files.jsonl.gz")}</a>.</p>` : ""}`;
+${truncated ? `<p class="muted">Showing the first 1,000 entries. Every file is listed in <a href="${esc(siHref(release))}${esc(release.files_list ?? "_files.jsonl.gz")}">${esc(release.files_list ?? "_files.jsonl.gz")}</a>.</p>` : ""}`;
   return layout(v, { title: `${title}: SI v${release.version} · ${SITE_NAME}`, path: base, body });
 }
 

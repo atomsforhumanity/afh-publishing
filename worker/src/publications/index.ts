@@ -3,8 +3,10 @@
 //
 //   /                         every publication, newest first, from The Stacks' public API
 //   /<slug>/                  one publication: abstract, versions, DOI, citation and its SI
-//   /<slug>/v<N>/...          SI version N, served exactly as uploaded; never changes once
+//   /<slug>/si/v<N>/...       SI version N, served exactly as uploaded; never changes once
 //                             released on the live site (written by `afh-publish si push`)
+//   /<slug>/v<N>/...          the old form of the same address: a permanent redirect, since
+//                             released Stacks posts print it
 //   /index.json /feed.xml     the catalog for machines, and an Atom feed
 //   /sitemap.xml /robots.txt /_static/*
 //
@@ -37,7 +39,7 @@ function respond(body: BodyInit | null, status: number, type: string, ctx: Ctx, 
 }
 
 const html = (body: string, ctx: Ctx, status = 200) => respond(body, status, "text/html; charset=utf-8", ctx);
-const redirect = (to: string, ctx: Ctx) => respond(null, 301, "text/plain; charset=utf-8", ctx, SHORT, { location: to });
+const redirect = (to: string, ctx: Ctx, cache = SHORT) => respond(null, 301, "text/plain; charset=utf-8", ctx, cache, { location: to });
 const notFound = (ctx: Ctx) => respond(pages.notFound(ctx), 404, "text/html; charset=utf-8", ctx, CACHE.notFound);
 
 function staticFile(rel: string, ctx: Ctx): Response {
@@ -113,22 +115,33 @@ async function route(req: Request, url: URL, ctx: Ctx): Promise<Response> {
     return html(pages.publication(pub, slug, releases, shared, catalog, ctx), ctx);
   }
 
-  const vm = /^\/v(\d+)(\/.*)?$/.exec(rest);
+  // The old address of SI version N, printed in released posts: the same file under /si/.
+  const old = /^\/v(\d+)(\/.*)?$/.exec(rest);
+  if (old) return redirect(`${pages.siPath(slug, Number(old[1]))}${encodePath((old[2] ?? "/").slice(1))}${url.search}`, ctx, CACHE.hour);
+
+  if (rest === "/si" || rest === "/si/") return redirect(`/${slug}/#si`, ctx);
+  const vm = /^\/si\/v(\d+)(\/.*)?$/.exec(rest);
   if (!vm) return notFound(ctx);
   const version = Number(vm[1]);
-  if (vm[2] === undefined) return redirect(`/${slug}/v${version}/${url.search}`, ctx);
+  if (vm[2] === undefined) return redirect(`${pages.siPath(slug, version)}${url.search}`, ctx);
   const release = await loadRelease(ctx.bucket, slug, version, ctx.staging ? "staging" : "live");
   if (!release) return notFound(ctx);
-  return serveFile(req, ctx, release, `${slug}/v${version}/`, vm[2].slice(1));
+  return serveFile(req, ctx, release, { key: `${slug}/v${version}/`, url: pages.siPath(slug, version) }, vm[2].slice(1));
 }
 
-/** `prefix` comes from the URL (and matches the release, which loadRelease checked). */
-async function serveFile(req: Request, ctx: Ctx, release: Release, prefix: string, rel: string): Promise<Response> {
+/** A version's place in the bucket and on the site, both ending in "/". `key` comes from the
+ * URL (and matches the release, which loadRelease checked). */
+interface Where {
+  key: string;
+  url: string;
+}
+
+async function serveFile(req: Request, ctx: Ctx, release: Release, at: Where, rel: string): Promise<Response> {
   if (rel === "_release.json") {
     return respond(JSON.stringify(release, null, 1), 200, "application/json; charset=utf-8", ctx, CACHE.immutable, { "access-control-allow-origin": "*" });
   }
   if (rel === CLAIM) return notFound(ctx);
-  return release.files ? serveListed(req, ctx, release, release.files, prefix, rel) : serveLarge(req, ctx, release, prefix, rel);
+  return release.files ? serveListed(req, ctx, release, release.files, at, rel) : serveLarge(req, ctx, release, at, rel);
 }
 
 function fileResponse(req: Request, ctx: Ctx, key: string, type?: string): Promise<Response | null> {
@@ -141,13 +154,13 @@ function fileResponse(req: Request, ctx: Ctx, key: string, type?: string): Promi
 }
 
 /** A version that lists its files in _release.json: only those files are served. */
-async function serveListed(req: Request, ctx: Ctx, release: Release, files: ReleaseFile[], prefix: string, relIn: string): Promise<Response> {
+async function serveListed(req: Request, ctx: Ctx, release: Release, files: ReleaseFile[], at: Where, relIn: string): Promise<Response> {
   let rel = relIn;
   const isDir = rel === "" || rel.endsWith("/");
   const dir = rel.replace(/\/$/, "");
   const inDir = (f: { path: string }) => (dir === "" ? true : f.path.startsWith(`${dir}/`));
   if (isDir || (!files.some((f) => f.path === rel) && files.some(inDir))) {
-    if (!isDir) return redirect(`/${prefix}${encodePath(rel)}/`, ctx);
+    if (!isDir) return redirect(`${at.url}${encodePath(rel)}/`, ctx);
     const index = dir === "" ? "index.html" : `${dir}/index.html`;
     if (files.some((f) => f.path === index)) {
       rel = index;
@@ -159,12 +172,13 @@ async function serveListed(req: Request, ctx: Ctx, release: Release, files: Rele
   }
   const file = files.find((f) => f.path === rel);
   if (!file) return notFound(ctx);
-  return (await fileResponse(req, ctx, prefix + rel, file.type)) ?? notFound(ctx);
+  return (await fileResponse(req, ctx, at.key + rel, file.type)) ?? notFound(ctx);
 }
 
 /** A version too big to list its files inline (more than 2,000): every object under the
  * sealed prefix is served, and folders are listed from the bucket. */
-async function serveLarge(req: Request, ctx: Ctx, release: Release, prefix: string, rel: string): Promise<Response> {
+async function serveLarge(req: Request, ctx: Ctx, release: Release, at: Where, rel: string): Promise<Response> {
+  const prefix = at.key;
   if (rel === "" || rel.endsWith("/")) {
     const index = await fileResponse(req, ctx, `${prefix}${rel}index.html`, "text/html; charset=utf-8");
     if (index) return index;
@@ -183,7 +197,7 @@ async function serveLarge(req: Request, ctx: Ctx, release: Release, prefix: stri
   const file = await fileResponse(req, ctx, prefix + rel);
   if (file) return file;
   const folder = await ctx.bucket.list({ prefix: `${prefix}${rel}/`, limit: 1 });
-  return folder.objects.length ? redirect(`/${prefix}${encodePath(rel)}/`, ctx) : notFound(ctx);
+  return folder.objects.length ? redirect(`${at.url}${encodePath(rel)}/`, ctx) : notFound(ctx);
 }
 
 async function publicationFor(ctx: Ctx, slug: string) {
