@@ -9,14 +9,15 @@ supporting information (SI): interactive figures, tables and downloads.
   is published there. Nothing has to be registered.
 - **The SI is ours.** You release it with `afh-publish si push`, as a folder of static files.
 - **The publication's slug on The Stacks joins the two.** SI for
-  `https://thestacks.org/publications/<slug>` lives at `https://publications.afh.org/<slug>/`.
+  `https://thestacks.org/publications/<slug>` lives at `https://publications.afh.org/<slug>/si/`.
 
 | Address | What |
 |---|---|
 | `/` | Every publication, newest first, with a type filter, search and the latest one featured |
 | `/<slug>/` | One publication: title, summary, authors, DOI, versions, licence, citation, its SI, and a featured interactive figure |
-| `/<slug>/v<N>/...` | SI version N, served exactly as you uploaded it |
-| `/<slug>/v<N>/_release.json` | That version's file list with SHA-256 checksums |
+| `/<slug>/si/v<N>/...` | SI version N, served exactly as you uploaded it |
+| `/<slug>/si/v<N>/_release.json` | That version's file list with SHA-256 checksums |
+| `/<slug>/v<N>/...` | The old form of the SI address, which released posts print: a permanent redirect to `/<slug>/si/v<N>/...` |
 | `/index.json`, `/feed.xml`, `/sitemap.xml` | The catalog for machines, an Atom feed and a sitemap |
 
 **Staging:** https://publications-staging.afh.org works the same way, from its own bucket. Use
@@ -28,14 +29,19 @@ it to test links from a Stacks draft before release.
 
 ## Versions
 
-SI version N goes with version N of the publication on The Stacks. A released Stacks version
-can't change, so neither can the SI it links to:
+SI versions are numbered on their own. Usually SI version N goes with version N of the
+publication, but what counts is what the post links to: the publication's page here labels
+each SI version by the links in the post's latest version. A released Stacks version can't
+change, so neither can the SI it links to:
 - **A released live version is permanent.** `si push` refuses to change it, and the site serves
   its files with long-lived caching.
-- **Corrections go in a new version.** Push them as `v<N+1>` along with the publication's next
-  Stacks version.
+- **Corrections go in a new version.** Push them as `v<N+1>`, and link the new SI version from
+  the publication's next Stacks version.
 - **No new SI for a Stacks version means no new folder.** That version keeps linking to the
-  last SI folder that applies, e.g. `/v1/`.
+  last SI folder that applies, e.g. `/<slug>/si/v1/`.
+- **Link with the `/si/` form:** `https://publications.afh.org/<slug>/si/v<N>/<page>`. The site
+  keeps `/<slug>/v<N>/...` working as a redirect forever, because the posts released before
+  2026-12-08 print it.
 
 ## Releasing SI
 
@@ -121,7 +127,7 @@ sealed version. The scan, the checksums and the upload run in parallel (`--worke
 - **Self-contained.** Inline or bundle scripts, styles, fonts and data. Load nothing from CDNs,
   so the page still works when downloaded or archived.
 - **Relative links within the version** (`data/barriers.csv`, `figure-tour.html`). Link to other
-  versions or publications with absolute paths (`/<slug>/v1/...`), never `../`.
+  versions or publications with absolute paths (`/<slug>/si/v1/...`), never `../`.
 - **Framing is allowed.** The site sends no `X-Frame-Options` or CSP `frame-ancestors`, so The
   Stacks and other pages can embed any SI page.
   - For an interactive figure inside the post itself, prefer a `:::{iframe}` with a local file,
@@ -152,7 +158,7 @@ address to the release here, path for path:
 4. Deploy. Query strings carry over, and browsers keep `#` anchors.
 
 Anything the rule doesn't cover goes on to the old origin untouched. Jan's reaction-channel SI
-(public.afh.org/mepd-channels/ → /method-reaction-channel-sampling/v1/) is the first such
+(public.afh.org/mepd-channels/ → /method-reaction-channel-sampling/si/v1/) is the first such
 redirect.
 
 ## For admins
@@ -161,6 +167,9 @@ Live and staging are served by one Worker, `afh-publications`, configured in
 `worker/wrangler.publications.jsonc`. It reads two private R2 buckets:
 - `afh-publications` for the live site;
 - `afh-publications-staging`, whose lifecycle rule deletes objects after 30 days.
+
+In both buckets a version's objects sit under `<slug>/v<N>/`; the Worker serves them at
+`/<slug>/si/v<N>/`.
 
 Set up once, with a Cloudflare API token that can edit Workers, R2, Workers Routes and DNS on
 afh.org, exported as `CLOUDFLARE_API_TOKEN`:

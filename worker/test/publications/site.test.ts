@@ -166,7 +166,7 @@ describe("home", () => {
     expect(body.indexOf("Reaction-QM transition states &lt;reoptimized&gt;")).toBeGreaterThan(featuredAt); // escaped
     expect(body.indexOf("Reaction-QM transition states")).toBeLessThan(body.indexOf("Reaction channel sampling from"));
     expect(body).not.toContain("Draft");
-    expect(body).toContain(`<a class="si-badge" href="/${SLUG}/v1/">Interactive SI</a>`);
+    expect(body).toContain(`<a class="si-badge" href="/${SLUG}/si/v1/">Interactive SI</a>`);
     expect(body).toContain("Version 2");
     expect(body).toContain("Jan Estrada");
     expect(body).toContain('href="/?type=method"');
@@ -213,7 +213,7 @@ describe("home", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("didn't answer");
     // The SI is still served.
-    expect((await get(`${LIVE}/${SLUG}/v1/figure-tour.html`)).status).toBe(200);
+    expect((await get(`${LIVE}/${SLUG}/si/v1/figure-tour.html`)).status).toBe(200);
   });
 
   it("caches the catalog between requests", async () => {
@@ -236,7 +236,7 @@ describe("publication page", () => {
     expect(body).toContain("https://thestacks.org/publications/method-reaction-channel-sampling/v2");
     expect(body).toContain("Fixed a citation");
     expect(body).toContain('href="https://doi.org/10.82153/jkzg-3q44.1"'); // SI v1 goes with Stacks v1
-    expect(body).toContain('<iframe src="/method-reaction-channel-sampling/v1/figure-tour.html" title="Molecule tour"');
+    expect(body).toContain('<iframe src="/method-reaction-channel-sampling/si/v1/figure-tour.html" title="Molecule tour"');
     expect(body).toContain(">Molecule tour</a>");
     expect(body).toContain("SI version 1");
     expect(body).not.toContain("SI version 2"); // never sealed
@@ -256,7 +256,7 @@ describe("publication page", () => {
 
 describe("SI files", () => {
   it("serves released files with charset, no framing limits, and long caching", async () => {
-    const res = await get(`${LIVE}/${SLUG}/v1/data/barriers.csv`);
+    const res = await get(`${LIVE}/${SLUG}/si/v1/data/barriers.csv`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/csv; charset=utf-8");
     expect(res.headers.get("cache-control")).toContain("immutable");
@@ -265,78 +265,78 @@ describe("SI files", () => {
     expect(res.headers.get("content-security-policy")).toBeNull();
     expect(await res.text()).toContain("chair,30.1");
 
-    const page = await get(`${LIVE}/${SLUG}/v1/`);
+    const page = await get(`${LIVE}/${SLUG}/si/v1/`);
     expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(page.headers.get("cache-control")).toBe("public, max-age=3600");
     expect(await page.text()).toContain("<h1>SI</h1>"); // served as uploaded, nothing injected
   });
 
   it("serves byte ranges", async () => {
-    const res = await get(`${LIVE}/${SLUG}/v1/data/barriers.csv`, { headers: { range: "bytes=0-7" } });
+    const res = await get(`${LIVE}/${SLUG}/si/v1/data/barriers.csv`, { headers: { range: "bytes=0-7" } });
     expect(res.status).toBe(206);
     expect(await res.text()).toBe("reaction");
   });
 
   it("serves only files the release lists, and only sealed versions", async () => {
-    expect((await get(`${LIVE}/${SLUG}/v1/refs.bib`)).status).toBe(404); // uploaded but not listed
-    expect((await get(`${LIVE}/${SLUG}/v2/`)).status).toBe(404); // no _release.json
-    expect((await get(`${LIVE}/${SLUG}/v1/../v2/index.html`)).status).toBe(404);
-    const rel = await get(`${LIVE}/${SLUG}/v1/_release.json`);
+    expect((await get(`${LIVE}/${SLUG}/si/v1/refs.bib`)).status).toBe(404); // uploaded but not listed
+    expect((await get(`${LIVE}/${SLUG}/si/v2/`)).status).toBe(404); // no _release.json
+    expect((await get(`${LIVE}/${SLUG}/si/v1/../v2/index.html`)).status).toBe(404);
+    const rel = await get(`${LIVE}/${SLUG}/si/v1/_release.json`);
     expect(((await rel.json()) as { version: number }).version).toBe(1);
   });
 
   it("lists a folder without index.html, and redirects folders to their slash form", async () => {
-    const res = await get(`${LIVE}/dataset-reaction-qm-gxtb-reference-ts/v1/`);
+    const res = await get(`${LIVE}/dataset-reaction-qm-gxtb-reference-ts/si/v1/`);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain('href="/dataset-reaction-qm-gxtb-reference-ts/v1/tables/"');
-    const dir = await get(`${LIVE}/dataset-reaction-qm-gxtb-reference-ts/v1/tables`, { redirect: "manual" });
+    expect(await res.text()).toContain('href="/dataset-reaction-qm-gxtb-reference-ts/si/v1/tables/"');
+    const dir = await get(`${LIVE}/dataset-reaction-qm-gxtb-reference-ts/si/v1/tables`, { redirect: "manual" });
     expect(dir.status).toBe(301);
-    expect(dir.headers.get("location")).toBe("/dataset-reaction-qm-gxtb-reference-ts/v1/tables/");
+    expect(dir.headers.get("location")).toBe("/dataset-reaction-qm-gxtb-reference-ts/si/v1/tables/");
   });
 });
 
 describe("large and shared SI", () => {
   it("serves any object of a sealed large version, lists folders from the bucket", async () => {
     const big = "result-shared-big-si";
-    const page = await get(`${LIVE}/${big}/v1/`);
+    const page = await get(`${LIVE}/${big}/si/v1/`);
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("<h1>Big SI</h1>");
-    const data = await get(`${LIVE}/${big}/v1/reactions/r1/data.json`);
+    const data = await get(`${LIVE}/${big}/si/v1/reactions/r1/data.json`);
     expect(data.status).toBe(200);
     expect(data.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(data.headers.get("cache-control")).toContain("immutable");
-    const head = await get(`${LIVE}/${big}/v1/files/paths.xyz.gz`, { method: "HEAD" });
+    const head = await get(`${LIVE}/${big}/si/v1/files/paths.xyz.gz`, { method: "HEAD" });
     expect(head.headers.get("content-length")).toBe("10");
-    const ranged = await get(`${LIVE}/${big}/v1/files/paths.xyz.gz`, { headers: { range: "bytes=2-4" } });
+    const ranged = await get(`${LIVE}/${big}/si/v1/files/paths.xyz.gz`, { headers: { range: "bytes=2-4" } });
     expect(ranged.status).toBe(206);
     expect(await ranged.text()).toBe("234");
-    const folder = await get(`${LIVE}/${big}/v1/reactions/`);
+    const folder = await get(`${LIVE}/${big}/si/v1/reactions/`);
     expect(folder.status).toBe(200);
-    expect(await folder.text()).toContain(`href="/${big}/v1/reactions/r1/"`);
-    const redirect = await get(`${LIVE}/${big}/v1/reactions`, { redirect: "manual" });
+    expect(await folder.text()).toContain(`href="/${big}/si/v1/reactions/r1/"`);
+    const redirect = await get(`${LIVE}/${big}/si/v1/reactions`, { redirect: "manual" });
     expect(redirect.status).toBe(301);
-    expect((await get(`${LIVE}/${big}/v1/nope.html`)).status).toBe(404);
-    expect((await get(`${LIVE}/${big}/v2/`)).status).toBe(404);
+    expect((await get(`${LIVE}/${big}/si/v1/nope.html`)).status).toBe(404);
+    expect((await get(`${LIVE}/${big}/si/v2/`)).status).toBe(404);
   });
 
   it("links a covered publication to the shared SI and the pages it cites", async () => {
     const body = await (await get(`${LIVE}/dataset-reaction-qm-gxtb-reference-ts/`)).text();
     expect(body).toContain("Shared SI, version 1");
-    expect(body).toContain('href="/result-shared-big-si/v1/s/claisen.html#table-w8-1">W8 Claisen</a>');
-    expect(body).toContain('href="/result-shared-big-si/v1/index.html">Contents</a>');
+    expect(body).toContain('href="/result-shared-big-si/si/v1/s/claisen.html#table-w8-1">W8 Claisen</a>');
+    expect(body).toContain('href="/result-shared-big-si/si/v1/index.html">Contents</a>');
     // Its own SI comes first; the shared one is listed below it.
-    expect(body).toContain('<a class="button" href="/dataset-reaction-qm-gxtb-reference-ts/v1/">Interactive SI →</a>');
+    expect(body).toContain('<a class="button" href="/dataset-reaction-qm-gxtb-reference-ts/si/v1/">Interactive SI →</a>');
     expect(body.indexOf("SI version 1")).toBeLessThan(body.indexOf("Shared SI, version 1"));
     // A publication with no SI of its own links straight to the pages it cites.
     const obs = await (await get(`${LIVE}/observation-endpoint-disagreements/`)).text();
-    expect(obs).toContain('<a class="button" href="/result-shared-big-si/v1/s/claisen.html">Interactive SI →</a>');
+    expect(obs).toContain('<a class="button" href="/result-shared-big-si/si/v1/s/claisen.html">Interactive SI →</a>');
     expect(obs).toContain("shares its supporting information with 2 other publications");
     const home = await (await get(`${LIVE}/?type=observation`)).text();
-    expect(home).toContain('<a class="si-badge" href="/result-shared-big-si/v1/s/claisen.html">Interactive SI</a>');
+    expect(home).toContain('<a class="si-badge" href="/result-shared-big-si/si/v1/s/claisen.html">Interactive SI</a>');
     const index = (await (await get(`${LIVE}/index.json`)).json()) as { publications: { slug: string; shared_si: { hosted_by: string; pages: string[] }[] }[] };
     const ds = index.publications.find((p) => p.slug === "dataset-reaction-qm-gxtb-reference-ts")!;
     expect(ds.shared_si[0].hosted_by).toBe("result-shared-big-si");
-    expect(ds.shared_si[0].pages[0]).toBe(`${LIVE}/result-shared-big-si/v1/s/claisen.html#table-w8-1`);
+    expect(ds.shared_si[0].pages[0]).toBe(`${LIVE}/result-shared-big-si/si/v1/s/claisen.html#table-w8-1`);
   });
 });
 
@@ -348,12 +348,12 @@ describe("staging", () => {
     expect(body).toContain("result-linus-flagship"); // SI without a public post yet
     expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     expect(await (await get(`${STAGING}/robots.txt`)).text()).toContain("Disallow: /");
-    const file = await get(`${STAGING}/result-linus-flagship/v1/figure-tour.html`);
+    const file = await get(`${STAGING}/result-linus-flagship/si/v1/figure-tour.html`);
     expect(file.status).toBe(200);
     expect(file.headers.get("cache-control")).toBe("no-store");
     expect(file.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     // Live doesn't see staging.
-    expect((await get(`${LIVE}/result-linus-flagship/v1/figure-tour.html`)).status).toBe(404);
+    expect((await get(`${LIVE}/result-linus-flagship/si/v1/figure-tour.html`)).status).toBe(404);
     expect((await get(`${STAGING}/result-linus-flagship/`)).status).toBe(200);
   });
 });
@@ -361,11 +361,11 @@ describe("staging", () => {
 describe("old addresses", () => {
   it("redirects public.afh.org/mepd-channels path for path, and leaves the rest alone", async () => {
     const cases: [string, string][] = [
-      ["https://public.afh.org/mepd-channels", "https://publications.afh.org/method-reaction-channel-sampling/v1/"],
-      ["https://public.afh.org/mepd-channels/", "https://publications.afh.org/method-reaction-channel-sampling/v1/"],
-      ["https://public.afh.org/mepd-channels/s/claisen.html", "https://publications.afh.org/method-reaction-channel-sampling/v1/s/claisen.html"],
-      ["https://public.afh.org/mepd-channels/reactions/index.html?set=valid", "https://publications.afh.org/method-reaction-channel-sampling/v1/reactions/index.html?set=valid"],
-      ["https://public.afh.org/mepd-channels/files/irc_paths.xyz.gz", "https://publications.afh.org/method-reaction-channel-sampling/v1/files/irc_paths.xyz.gz"],
+      ["https://public.afh.org/mepd-channels", "https://publications.afh.org/method-reaction-channel-sampling/si/v1/"],
+      ["https://public.afh.org/mepd-channels/", "https://publications.afh.org/method-reaction-channel-sampling/si/v1/"],
+      ["https://public.afh.org/mepd-channels/s/claisen.html", "https://publications.afh.org/method-reaction-channel-sampling/si/v1/s/claisen.html"],
+      ["https://public.afh.org/mepd-channels/reactions/index.html?set=valid", "https://publications.afh.org/method-reaction-channel-sampling/si/v1/reactions/index.html?set=valid"],
+      ["https://public.afh.org/mepd-channels/files/irc_paths.xyz.gz", "https://publications.afh.org/method-reaction-channel-sampling/si/v1/files/irc_paths.xyz.gz"],
     ];
     for (const [from, to] of cases) {
       const res = await get(from, { redirect: "manual" });
@@ -379,6 +379,30 @@ describe("old addresses", () => {
     expect(await (await get("https://public.afh.org/mepd-channelsX/")).text()).toBe("origin");
     expect(await (await get("https://public.afh.org/mepd-channels/", { method: "POST" })).text()).toBe("origin");
   });
+
+  it("redirects SI's old /<slug>/v<N>/ addresses, which released posts print, to /<slug>/si/v<N>/", async () => {
+    const cases: [string, string][] = [
+      [`${LIVE}/${SLUG}/v1`, `/${SLUG}/si/v1/`],
+      [`${LIVE}/${SLUG}/v1/`, `/${SLUG}/si/v1/`],
+      [`${LIVE}/${SLUG}/v1/figure-tour.html`, `/${SLUG}/si/v1/figure-tour.html`],
+      [`${LIVE}/${SLUG}/v1/data/barriers.csv?x=1`, `/${SLUG}/si/v1/data/barriers.csv?x=1`],
+      [`${LIVE}/result-odd-names/v1/100%25%20done%231.csv`, `/result-odd-names/si/v1/100%25%20done%231.csv`],
+      [`${LIVE}/${SLUG}/v9/anything`, `/${SLUG}/si/v9/anything`], // the new address answers 404
+      [`${STAGING}/result-linus-flagship/v1/figure-tour.html`, `/result-linus-flagship/si/v1/figure-tour.html`],
+    ];
+    for (const [from, to] of cases) {
+      const res = await get(from, { redirect: "manual" });
+      expect(res.status, from).toBe(301);
+      expect(res.headers.get("location"), from).toBe(to);
+    }
+    const head = await get(`${LIVE}/${SLUG}/v1/data/barriers.csv`, { method: "HEAD", redirect: "manual" });
+    expect(head.status).toBe(301);
+    expect((await get(`${LIVE}/${SLUG}/v1/`, { redirect: "manual" })).headers.get("cache-control")).toBe("public, max-age=3600");
+    // /<slug>/si/ itself goes to the publication's SI section; /si/v<N> gains its slash.
+    expect((await get(`${LIVE}/${SLUG}/si/`, { redirect: "manual" })).headers.get("location")).toBe(`/${SLUG}/#si`);
+    expect((await get(`${LIVE}/${SLUG}/si/v1`, { redirect: "manual" })).headers.get("location")).toBe(`/${SLUG}/si/v1/`);
+    expect((await get(`${LIVE}/${SLUG}/si/x`)).status).toBe(404);
+  });
 });
 
 describe("review fixes", () => {
@@ -389,11 +413,11 @@ describe("review fixes", () => {
     await env.LIVE.put("result-mismatch/v2/_release.json", JSON.stringify({ schema: "afh-publications-release/1", slug: SLUG, version: 1, site: "live", released: "2026-12-05T10:00:00Z", files: [{ path: "data/barriers.csv", size: 1, sha256: "x", type: "text/csv" }] }));
     expect((await get(`${LIVE}/`)).status).toBe(200);
     expect((await get(`${LIVE}/${SLUG}/`)).status).toBe(200);
-    expect((await get(`${LIVE}/result-broken-si/v1/a.csv`)).status).toBe(404);
-    expect((await get(`${LIVE}/result-mismatch/v2/data/barriers.csv`)).status).toBe(404);
+    expect((await get(`${LIVE}/result-broken-si/si/v1/a.csv`)).status).toBe(404);
+    expect((await get(`${LIVE}/result-mismatch/si/v2/data/barriers.csv`)).status).toBe(404);
     // A live release on the staging host (or the reverse) is ignored too.
     await env.STAGING.put("result-wrong-site/v1/_release.json", JSON.stringify({ schema: "afh-publications-release/1", slug: "result-wrong-site", version: 1, site: "live", released: "2026-12-05T10:00:00Z", files: [] }));
-    expect((await get(`${STAGING}/result-wrong-site/v1/`)).status).toBe(404);
+    expect((await get(`${STAGING}/result-wrong-site/si/v1/`)).status).toBe(404);
   });
 
   it("links only to safe schemes and encodes file names", async () => {
@@ -405,13 +429,13 @@ describe("review fixes", () => {
     expect(body).toContain('<a href="#">evil</a>');
     await env.LIVE.put("result-odd-names/v1/100% done#1.csv", "x\n", { httpMetadata: { contentType: "text/csv; charset=utf-8" } });
     await env.LIVE.put("result-odd-names/v1/_release.json", JSON.stringify({ schema: "afh-publications-release/1", slug: "result-odd-names", version: 1, site: "live", released: "2026-12-05T10:00:00Z", entry: null, files: [{ path: "100% done#1.csv", size: 2, sha256: "0".repeat(64), type: "text/csv; charset=utf-8" }] }));
-    const listing = await (await get(`${LIVE}/result-odd-names/v1/`)).text();
-    expect(listing).toContain('href="/result-odd-names/v1/100%25%20done%231.csv"');
-    expect((await get(`${LIVE}/result-odd-names/v1/100%25%20done%231.csv`)).status).toBe(200);
+    const listing = await (await get(`${LIVE}/result-odd-names/si/v1/`)).text();
+    expect(listing).toContain('href="/result-odd-names/si/v1/100%25%20done%231.csv"');
+    expect((await get(`${LIVE}/result-odd-names/si/v1/100%25%20done%231.csv`)).status).toBe(200);
   });
 
   it("answers conditional and range requests by the book", async () => {
-    const url = `${LIVE}/${SLUG}/v1/data/barriers.csv`;
+    const url = `${LIVE}/${SLUG}/si/v1/data/barriers.csv`;
     const etag = (await get(url)).headers.get("etag")!;
     expect((await get(url, { headers: { "if-none-match": etag } })).status).toBe(304);
     expect((await get(url, { headers: { "if-match": '"nope"' } })).status).toBe(412);
@@ -444,7 +468,7 @@ describe("review fixes", () => {
         doi: "10.82153/zqeh-s710", createdAt: "2026-12-07T22:17:11.867Z", state: "PUBLISHED", versionNumber: 1,
         tags: ["Resource", "Rust"], contributors: [ada], orgs: [], license: "CC BY",
         versions: [{ versionNumber: 1, doi: "10.82153/zqeh-s710.1", createdAt: "2026-12-07T22:17:11.867Z", versionDesc: "" }],
-        body: `See [the SI](https://publications.afh.org/${slug}/v2/index.html) and [timings](https://publications.afh.org/${slug}/v2/gpu-timings-runs.html).`,
+        body: `See [the SI](https://publications.afh.org/${slug}/v2/index.html) and [timings](https://publications.afh.org/${slug}/si/v2/gpu-timings-runs.html).`,
       },
     };
     const home = await (await get(`${LIVE}/`)).text();
@@ -465,8 +489,8 @@ describe("machine-readable", () => {
   it("serves index.json, the feed and the sitemap", async () => {
     const index = (await (await get(`${LIVE}/index.json`)).json()) as { publications: { slug: string; si: { url: string; feature: string | null }[] }[] };
     const pub = index.publications.find((p) => p.slug === SLUG)!;
-    expect(pub.si[0].url).toBe(`${LIVE}/${SLUG}/v1/`);
-    expect(pub.si[0].feature).toBe(`${LIVE}/${SLUG}/v1/figure-tour.html`);
+    expect(pub.si[0].url).toBe(`${LIVE}/${SLUG}/si/v1/`);
+    expect(pub.si[0].feature).toBe(`${LIVE}/${SLUG}/si/v1/figure-tour.html`);
     const feed = await (await get(`${LIVE}/feed.xml`)).text();
     expect(feed).toContain("<feed");
     expect(feed).toContain("https://doi.org/10.82153/jkzg-3q44");

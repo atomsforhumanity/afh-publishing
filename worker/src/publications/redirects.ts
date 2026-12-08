@@ -4,7 +4,7 @@
 
 export interface Redirect {
   from: string; // host and path prefix, ending in "/": "public.afh.org/mepd-channels/"
-  to: string; // absolute URL ending in "/": "https://publications.afh.org/<slug>/v1/"
+  to: string; // absolute URL ending in "/": "https://publications.afh.org/<slug>/si/v1/"
   except?: string[]; // paths under `from` that stay where they are, e.g. "stacks/"
 }
 

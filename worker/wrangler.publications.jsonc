@@ -34,7 +34,7 @@
     "REDIRECTS": [
       {
         "from": "public.afh.org/mepd-channels/",
-        "to": "https://publications.afh.org/method-reaction-channel-sampling/v1/",
+        "to": "https://publications.afh.org/method-reaction-channel-sampling/si/v1/",
         "except": ["stacks/"]
       }
     ]

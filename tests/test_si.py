@@ -416,3 +416,9 @@ def test_big_compressed_files_say_they_were_only_partly_scanned(
     (folder / "data" / "big.csv.gz").write_bytes(gzip.compress(b"x,y\n" * 1000))
     p = plan(cfg, folder)
     assert any("scan whole" in i.message for i in p.warnings)
+
+
+def test_si_url_is_under_si() -> None:
+    assert si.si_url("https://publications.afh.org", "linus-electronic-structure-program", 2) == (
+        "https://publications.afh.org/linus-electronic-structure-program/si/v2/"
+    )

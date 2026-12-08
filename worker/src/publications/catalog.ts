@@ -89,8 +89,9 @@ export function kindOf(tags: string[], slug: string): { kind: string; topics: st
   return { kind: fromSlug ?? "Publication", topics: tags };
 }
 
-// Links in a post's text to SI on this site: publications.afh.org/<slug>/v<N>/...
-const SI_LINK = /https?:\/\/publications\.afh\.org\/([a-z0-9][a-z0-9-]*)\/v(\d+)\//g;
+// Links in a post's text to SI on this site: publications.afh.org/<slug>/si/v<N>/..., or the
+// old form without "si/", which released posts print and which redirects to the new one.
+const SI_LINK = /https?:\/\/publications\.afh\.org\/([a-z0-9][a-z0-9-]*)\/(?:si\/)?v(\d+)\//g;
 
 export function siLinks(body: string | null | undefined): { slug: string; version: number }[] {
   const seen = new Set<string>();

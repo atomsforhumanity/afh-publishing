@@ -92,7 +92,7 @@ def cmd_si_list(args: argparse.Namespace) -> int:
         count = int(r.get("file_count") or len(files))
         size = int(r.get("total_bytes") or sum(int(f["size"]) for f in files))
         print(
-            f"{target.site.url}/{r['slug']}/v{r['version']}/  {str(r['released'])[:10]}  "
+            f"{si.si_url(target.site.url, r['slug'], int(r['version']))}  {str(r['released'])[:10]}  "
             f"{count:,} files, {format_bytes(size)}  ({r.get('publisher') or 'unknown'})"
         )
         also = [c["slug"] for c in r.get("covers") or []]
@@ -129,7 +129,7 @@ def cmd_si_promote(args: argparse.Namespace) -> int:
         return 1
     live = si.site(cfg, False)
     print(
-        f"Copy {args.slug} v{args.version} from staging to {live.url}/{args.slug}/v{args.version}/ "
+        f"Copy {args.slug} v{args.version} from staging to {si.si_url(live.url, args.slug, args.version)} "
         "exactly as it is there. A released version can't be changed or taken back."
     )
     if not confirm("Release it?", args.yes):
@@ -149,7 +149,7 @@ def cmd_si_promote(args: argparse.Namespace) -> int:
         print(f"Not released: {exc}", file=sys.stderr)
         return 1
     where = (
-        f"{live.url}/{args.slug}/v{args.version}/"
+        si.si_url(live.url, args.slug, args.version)
         if cfg.store == "r2"
         else "a local folder (not on the site)"
     )

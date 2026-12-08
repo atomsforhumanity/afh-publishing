@@ -59,6 +59,14 @@ SKIPPED_NAMES = {"__pycache__", "Thumbs.db", "desktop.ini"}
 JSON_TYPE = "application/json; charset=utf-8"
 
 
+def si_url(site_url: str, slug: str, version: int) -> str:
+    """The public address of SI version `version` of `slug`: <site>/<slug>/si/v<N>/.
+
+    The bucket keeps each version under <slug>/v<N>/; the old addresses of that form
+    redirect to this one."""
+    return f"{site_url}/{slug}/si/v{version}/"
+
+
 @dataclass(frozen=True)
 class Site:
     name: str  # "live" or "staging"
@@ -122,7 +130,7 @@ class Plan:
 
     @property
     def url(self) -> str:
-        return f"{self.site.url}/{self.prefix}"
+        return si_url(self.site.url, self.slug, self.version)
 
     @property
     def total_bytes(self) -> int:
