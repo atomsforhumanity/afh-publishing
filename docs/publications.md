@@ -79,6 +79,10 @@ What `si push` does:
 - It takes every file in the folder. It skips hidden files (`.DS_Store`, `.git/`) and refuses
   symbolic links, names containing `? # % \ " < >`, and the names the tool writes
   (`_release.json`, `_files.jsonl.gz`, `_claim.json`).
+- A **qcstore export** (the output of `qcstore export`, e.g. a dataset's `store/`) goes up
+  exactly as written: its `.listing` files are kept and its `%XX` file names are allowed,
+  because `Store("https://publications.afh.org/<slug>/si/v<N>/store/")` reads them. The tool
+  knows an export by qcstore's `manifest.json` with a `.listing` beside it.
 - It runs the privacy scan on every file, archives included, and blocks:
   - home paths;
   - machine paths (`/nvme1/...`, `/srv/...`, `/scratch/...`, `/mnt/...`, `/tmp/...`);

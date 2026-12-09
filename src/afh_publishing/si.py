@@ -17,6 +17,11 @@ One SI can serve several publications (a series of posts from one manuscript): i
 released under one slug, and `covers` names the other publications and the pages each one
 cites, so their pages on the site link to it.
 
+A qcstore export (`qcstore export`: a folder with qcstore's manifest.json) can be part of a
+version, e.g. a dataset's records under store/. Readers open it by URL with
+Store("https://.../store/"), which needs the export as written: its `.listing` file in every
+folder and its file names with %XX escapes, which other folders may not contain.
+
 On the live site a released version can't be replaced. On staging, --replace overwrites the
 version, and the bucket deletes everything after 30 days. `promote` copies a checked staging
 version to the live site, server-side, so what goes live is exactly what was checked.
@@ -56,6 +61,9 @@ HASH_LIMIT = 512 * 1024**2  # `verify` hashes files up to this size; bigger ones
 SCHEMA = "afh-publications-release/1"
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SKIPPED_NAMES = {"__pycache__", "Thumbs.db", "desktop.ini"}
+BAD_NAME_CHARS = '\\?#%"<>'  # break links written by hand
+QCSTORE_MANIFEST = "manifest.json"
+QCSTORE_LISTING = ".listing"  # a qcstore export's file list, one per folder
 JSON_TYPE = "application/json; charset=utf-8"
 
 
@@ -165,10 +173,15 @@ def collect(folder: Path) -> tuple[list[str], list[str], list[Issue]]:
     files: list[str] = []
     skipped: list[str] = []
     issues: list[Issue] = []
-    for p in sorted(folder.rglob("*")):
+    paths = sorted(folder.rglob("*"))
+    exports = qcstore_exports(folder, paths)
+    for p in paths:
         rel = p.relative_to(folder).as_posix()
         parts = rel.split("/")
-        if any(part.startswith(".") or part in SKIPPED_NAMES for part in parts):
+        export = any(rel.startswith(f"{root}/") or not root for root in exports)
+        listing = export and parts[-1] == QCSTORE_LISTING and not p.is_symlink()
+        hidden = parts[:-1] if listing else parts
+        if any(part.startswith(".") or part in SKIPPED_NAMES for part in hidden):
             if p.is_file() or p.is_symlink():
                 skipped.append(rel)
             continue
@@ -184,13 +197,31 @@ def collect(folder: Path) -> tuple[list[str], list[str], list[Issue]]:
                 error("files", f"{parts[0]} is a name the tool writes; rename this file", rel)
             )
             continue
-        if any(c in rel for c in '\\?#%"<>') or rel != rel.strip():
+        bad = BAD_NAME_CHARS.replace("%", "") if export else BAD_NAME_CHARS  # qcstore's %XX
+        if any(c in rel for c in bad) or rel != rel.strip():
             issues.append(error("files", 'rename it: ? # % \\ " < > break links', rel))
             continue
         files.append(rel)
     if not files and not issues:
         issues.append(error("files", "no files to publish", str(folder)))
     return files, skipped, issues
+
+
+def qcstore_exports(folder: Path, paths: Iterable[Path]) -> list[str]:
+    """The folders (relative; "" for `folder` itself) that hold a qcstore export: a
+    manifest.json that qcstore wrote, with the export's root .listing beside it."""
+    roots = []
+    for p in paths:
+        if p.name != QCSTORE_MANIFEST or not (p.parent / QCSTORE_LISTING).is_file():
+            continue
+        try:
+            manifest = json.loads(p.read_bytes())
+        except (OSError, ValueError):
+            continue
+        if isinstance(manifest, dict) and "qcstore" in manifest and "root" in manifest:
+            rel = p.parent.relative_to(folder).as_posix()
+            roots.append("" if rel == "." else rel)
+    return roots
 
 
 def check_slug_version(slug: str, version: int) -> None:
