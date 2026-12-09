@@ -188,6 +188,64 @@ def test_reserved_and_awkward_names(tmp_path: Path, cfg: Config) -> None:
     assert {"_release.json", "what?.html"} <= where
 
 
+def make_qcstore_export(root: Path) -> Path:
+    """The shape of `qcstore export`'s output: a .listing per folder, manifest.json at the
+    root, blobs named with %XX escapes."""
+    blobs = root / "records" / "k1" / "3f" / "3f9a" / "runs" / "r1" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "output.results.files.a%2Etxt").write_text("hello\n")
+    tags = blobs.parent.parent.parent / "tags"
+    tags.mkdir()
+    (tags / "validation").write_bytes(b"")
+    for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
+        (d / ".listing").write_text('{"files": {}}\n')
+    (root / "manifest.json").write_text('{"format": 1, "qcstore": "0.2.0", "root": "ab12"}\n')
+    (root / "index.sqlite").write_bytes(b"SQLite format 3\x00")
+    return root
+
+
+def test_qcstore_export_goes_up_as_written(tmp_path: Path, cfg: Config) -> None:
+    folder = make_si(tmp_path / "si")
+    make_qcstore_export(folder / "store")
+    (folder / "store" / ".DS_Store").write_bytes(b"\x00junk")
+    (folder / "store" / ".cache").mkdir()
+    (folder / "store" / ".cache" / ".listing").write_text("{}")
+    p = plan(cfg, folder)
+    paths = [f.path for f in p.files]
+    assert "store/.listing" in paths
+    assert "store/records/k1/3f/3f9a/runs/r1/blobs/.listing" in paths
+    assert "store/records/k1/3f/3f9a/runs/r1/blobs/output.results.files.a%2Etxt" in paths
+    assert "store/records/k1/3f/3f9a/tags/validation" in paths  # empty files too
+    assert "store/manifest.json" in paths and "store/index.sqlite" in paths
+    # Other hidden files stay out, in the export too; outside it, .listing and % do as well.
+    assert p.skipped == [".DS_Store", "store/.DS_Store", "store/.cache/.listing"]
+    live, _ = stores(cfg)
+    si.push(p, publisher=cfg.publisher)
+    assert live.head(
+        f"{SLUG}/v1/store/records/k1/3f/3f9a/runs/r1/blobs/output.results.files.a%2Etxt"
+    )
+    assert si.verify(live, SLUG, 1).problems == []
+
+
+def test_listing_and_percent_only_inside_a_qcstore_export(tmp_path: Path, cfg: Config) -> None:
+    folder = make_si(tmp_path / "si")
+    (folder / ".listing").write_text("{}")
+    (folder / "a%2Etxt").write_text("x")
+    # A manifest.json that qcstore didn't write doesn't make its folder an export.
+    other = folder / "other"
+    other.mkdir()
+    (other / "manifest.json").write_text('{"name": "something else"}')
+    (other / ".listing").write_text("{}")
+    (other / "b%2Etxt").write_text("x")
+    with pytest.raises(PublishingError) as e:
+        plan(cfg, folder)
+    bad = {i.path for i in e.value.issues}
+    assert bad == {"a%2Etxt", "other/b%2Etxt"}
+    folder.joinpath("a%2Etxt").unlink()
+    other.joinpath("b%2Etxt").unlink()
+    assert {".listing", "other/.listing"} <= set(plan(cfg, folder).skipped)
+
+
 def test_cli_dry_run_then_staging_then_live(
     tmp_path: Path, cfg: Config, capsys: pytest.CaptureFixture[str]
 ) -> None:
