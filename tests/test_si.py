@@ -149,6 +149,7 @@ def test_staging_replaces_only_with_replace(tmp_path: Path, cfg: Config) -> None
         "/tmp/fill/abc",
         "/home/colton/dev/x.py",
         "afh-c01",
+        "afh-c04",  # every compute node, not only those in internal_hosts
     ],
 )
 def test_privacy_scan_blocks_machine_details(tmp_path: Path, cfg: Config, leak: str) -> None:

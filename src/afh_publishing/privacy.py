@@ -83,6 +83,8 @@ def patterns(internal_hosts: list[str], strict: bool = False) -> list[Pattern]:
                 True,
             )
         )
+    # AFH's compute nodes are afh-c01, afh-c02, ...: all of them, including ones added later.
+    pats.append(Pattern("internal name", re.compile(r"(?<![\w-])afh-c\d+(?![\w-])", re.I), True))
     hosts = [h for h in internal_hosts if h]
     with contextlib.suppress(OSError):
         hosts.append(socket.gethostname().split(".")[0])
