@@ -462,18 +462,57 @@ def test_a_failed_live_push_gives_its_claim_back(
     assert si.verify(live, SLUG, 1).problems == []
 
 
-def test_big_compressed_files_say_they_were_only_partly_scanned(
+def test_big_archives_are_scanned_whole(
     tmp_path: Path, cfg: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import gzip
+    import io
+    import tarfile
+    import zipfile
 
     from afh_publishing import privacy
 
-    monkeypatch.setattr(privacy, "SCAN_LIMIT", 1000)
+    # Small chunks, so these files span many: a leak far into a file, one across a chunk
+    # boundary, and one deep inside nested archives must all be found, once each.
+    monkeypatch.setattr(privacy, "CHUNK", 1000)
+    monkeypatch.setattr(privacy, "OVERLAP", 100)
     folder = make_si(tmp_path / "si")
-    (folder / "data" / "big.csv.gz").write_bytes(gzip.compress(b"x,y\n" * 1000))
+    rows = b"x,y\n" * 5000
+    leak = b"/home/someone/run1\n"
+    (folder / "data" / "big.csv.gz").write_bytes(gzip.compress(rows + leak))
+    at_boundary = b"a" * 990 + b" /home/someone/run2\n"
+    (folder / "data" / "boundary.txt").write_bytes(at_boundary)
+
+    inner_zip = io.BytesIO()
+    with zipfile.ZipFile(inner_zip, "w") as zf:
+        zf.writestr("logs/out.log", rows + b"host 192.168.1.20 ok\n")
+    tar_bytes = io.BytesIO()
+    with tarfile.open(fileobj=tar_bytes, mode="w:gz") as tf:
+        for name, data in [("store/a.json", rows), ("store/logs.zip", inner_zip.getvalue())]:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+    (folder / "data" / "dataset.tar.gz").write_bytes(tar_bytes.getvalue())
+
+    with pytest.raises(PublishingError) as exc:
+        plan(cfg, folder)
+    where = sorted(i.path or "" for i in exc.value.issues if i.level == "error")
+    assert where == [
+        "data/big.csv:5001",
+        "data/boundary.txt:1",
+        "data/dataset.tar.gz!store/logs.zip!logs/out.log:5001",
+    ]
+    assert not [i for i in exc.value.issues if "check it yourself" in i.message]
+
+
+def test_a_cut_off_archive_says_it_was_not_scanned_to_the_end(tmp_path: Path, cfg: Config) -> None:
+    import gzip
+
+    folder = make_si(tmp_path / "si")
+    whole = gzip.compress(b"x,y\n" * 50_000)
+    (folder / "data" / "cut.csv.gz").write_bytes(whole[: len(whole) // 2])
     p = plan(cfg, folder)
-    assert any("scan whole" in i.message for i in p.warnings)
+    assert [i.path for i in p.warnings if "check it yourself" in i.message] == ["data/cut.csv"]
 
 
 def test_si_url_is_under_si() -> None:

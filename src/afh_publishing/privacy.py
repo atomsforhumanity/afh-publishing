@@ -2,13 +2,15 @@
 
 Errors block publishing: home paths, private network addresses, tailnet names, internal
 host names, credentials. Warnings (emails, /tmp paths) are shown and allowed. Archives
-(.gz, .xz, .bz2, .zip, .tar.*) are scanned inside. `privacy_allow` in finding.yaml lists
-exact strings that are fine to publish.
+(.gz, .xz, .bz2, .zip, .tar.*) are scanned inside, whole, however big: files are read as
+streams in chunks, so a multi-gigabyte archive of a dataset is scanned without being loaded.
+`privacy_allow` in finding.yaml lists exact strings that are fine to publish.
 """
 
 from __future__ import annotations
 
 import bz2
+import codecs
 import contextlib
 import getpass
 import gzip
@@ -21,11 +23,14 @@ import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from afh_publishing.issues import Issue, error, warning
 
-SCAN_LIMIT = 256 * 1024**2  # uncompressed bytes per file
+CHUNK = 8 * 1024**2  # bytes of text scanned at a time
+OVERLAP = 4096  # characters carried into the next chunk, so a match across chunks is found
+NESTED_ZIP_LIMIT = 256 * 1024**2  # a zip inside a stream is read into memory up to this size
+MAX_DEPTH = 3  # archives inside archives
 MAX_REPORTS_PER_FILE = 3
 
 
@@ -96,52 +101,93 @@ def patterns(internal_hosts: list[str], strict: bool = False) -> list[Pattern]:
     return pats
 
 
-TRUNCATED = " (only its first 256 MB scanned)"
+@dataclass(frozen=True)
+class Text:
+    """A piece of a file's text: `label` names the file (and archive members as a!b), `text`
+    starts at line `line`, and matches starting before `skip` were reported with the piece
+    before."""
+
+    label: str
+    text: str
+    line: int
+    skip: int
 
 
-def _inflate(opener: Callable[[io.BytesIO], Any], raw: bytes) -> tuple[bytes, bool]:
-    """Up to SCAN_LIMIT bytes of a compressed file, so a small archive can't expand into
-    gigabytes in memory, and whether there was more."""
-    with opener(io.BytesIO(raw)) as fh:
-        data: bytes = fh.read(SCAN_LIMIT + 1)
-    return data[:SCAN_LIMIT], len(data) > SCAN_LIMIT
+@dataclass(frozen=True)
+class Unscanned:
+    """A part of a file that could not be scanned, and why."""
+
+    label: str
+    reason: str
 
 
-def _texts(name: str, raw: bytes, depth: int = 0) -> Iterator[tuple[str, str]]:
-    """Yield (label, text) for a file, looking inside archives and compressed files."""
-    lower = name.rsplit("!", 1)[-1].lower()  # decide by this member's own name
+COMPRESSED: dict[str, Callable[[IO[bytes]], Any]] = {
+    ".gz": lambda f: gzip.GzipFile(fileobj=f),
+    ".xz": lzma.LZMAFile,
+    ".bz2": bz2.BZ2File,
+}
+
+
+def _seekable(fh: IO[bytes]) -> bool:
+    """Whether a stream can seek. A member of a tar stream raises instead of saying no."""
     try:
-        if depth < 3 and (lower.endswith((".tar", ".tgz", ".tbz2", ".txz")) or ".tar." in lower):
-            with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
-                for member in tf.getmembers():
-                    if member.isfile() and member.size <= SCAN_LIMIT:
-                        fh = tf.extractfile(member)
-                        if fh:
-                            yield from _texts(f"{name}!{member.name}", fh.read(), depth + 1)
-            return
-        if depth < 3 and lower.endswith(".zip"):
-            with zipfile.ZipFile(io.BytesIO(raw)) as zf:
-                for info in zf.infolist():
-                    if not info.is_dir() and info.file_size <= SCAN_LIMIT:
-                        yield from _texts(f"{name}!{info.filename}", zf.read(info), depth + 1)
-            return
-        openers: dict[str, Callable[[io.BytesIO], Any]] = {
-            ".gz": lambda b: gzip.GzipFile(fileobj=b),
-            ".xz": lzma.LZMAFile,
-            ".bz2": bz2.BZ2File,
-        }
-        for ext, opener in openers.items():
-            if lower.endswith(ext):
-                data, more = _inflate(opener, raw)
-                inner = name[: -len(ext)]
-                yield from _texts(inner + TRUNCATED if more else inner, data, depth + 1)
-                return
-    except (OSError, EOFError, lzma.LZMAError, tarfile.TarError, zipfile.BadZipFile):
+        return bool(fh.seekable())
+    except (AttributeError, OSError):
+        return False
+
+
+def _is_tar(lower: str) -> bool:
+    return lower.endswith((".tar", ".tgz", ".tbz2", ".txz")) or ".tar." in lower
+
+
+def _pieces(label: str, fh: IO[bytes]) -> Iterator[Text]:
+    """A stream's text in chunks; nothing if it looks binary."""
+    data = fh.read(CHUNK)
+    if b"\x00" in data[:8192]:
         return
-    head = raw[:8192]
-    if b"\x00" in head:
-        return  # binary
-    yield name, raw.decode("utf-8", errors="replace")
+    decode = codecs.getincrementaldecoder("utf-8")(errors="replace").decode
+    carry, line = "", 1
+    while data:
+        text = carry + decode(data)
+        yield Text(label, text, line, len(carry))
+        cut = max(len(text) - OVERLAP, 0)
+        line += text.count("\n", 0, cut)
+        carry = text[cut:]
+        data = fh.read(CHUNK)
+
+
+def _texts(label: str, fh: IO[bytes], depth: int = 0) -> Iterator[Text | Unscanned]:
+    """The text of a file given as a stream, looking inside archives and compressed files."""
+    lower = label.rsplit("!", 1)[-1].lower()  # decide by this member's own name
+    try:
+        if depth < MAX_DEPTH and _is_tar(lower):
+            with tarfile.open(fileobj=fh, mode="r|*") as tf:  # a stream: no seeking
+                for member in tf:
+                    inner = tf.extractfile(member) if member.isfile() else None
+                    if inner:
+                        yield from _texts(f"{label}!{member.name}", inner, depth + 1)
+            return
+        if depth < MAX_DEPTH and lower.endswith(".zip"):
+            if not _seekable(fh):  # inside another archive: zip needs to seek
+                data = fh.read(NESTED_ZIP_LIMIT + 1)
+                if len(data) > NESTED_ZIP_LIMIT:
+                    yield Unscanned(label, "a zip this big inside an archive isn't scanned")
+                    return
+                fh = io.BytesIO(data)
+            with zipfile.ZipFile(fh) as zf:
+                for info in zf.infolist():
+                    if not info.is_dir():
+                        with zf.open(info) as inner:
+                            yield from _texts(f"{label}!{info.filename}", inner, depth + 1)
+            return
+        for ext, opener in COMPRESSED.items():
+            if depth < MAX_DEPTH and lower.endswith(ext):
+                with opener(fh) as inner:
+                    yield from _texts(label[: -len(ext)], inner, depth + 1)
+                return
+        yield from _pieces(label, fh)
+    except (OSError, EOFError, lzma.LZMAError, tarfile.TarError, zipfile.BadZipFile) as exc:
+        yield Unscanned(label, f"could not be read to the end ({type(exc).__name__})")
 
 
 def scan(
@@ -160,34 +206,36 @@ def scan(
     allowed = [a for a in allow if a]
     issues: list[Issue] = []
     for rel in files:
-        path = bundle_dir / rel
-        if path.stat().st_size > SCAN_LIMIT:
-            issues.append(warning("privacy", "too large to scan; check it yourself", rel))
+        with (bundle_dir / rel).open("rb") as fh:
+            issues += _scan_file(rel, fh, pats, allowed, allow_hint)
+    return issues
+
+
+def _scan_file(
+    rel: str, fh: IO[bytes], pats: list[Pattern], allowed: list[str], allow_hint: str
+) -> list[Issue]:
+    """One file's issues: at most MAX_REPORTS_PER_FILE hits, and every part not scanned."""
+    issues: list[Issue] = []
+    reported = 0
+    for piece in _texts(rel, fh):
+        if isinstance(piece, Unscanned):
+            issues.append(warning("privacy", f"{piece.reason}; check it yourself", piece.label))
             continue
-        raw = path.read_bytes()
-        reported = 0
-        for label, text in _texts(rel, raw):
-            if label.endswith(TRUNCATED):
+        if reported >= MAX_REPORTS_PER_FILE:
+            continue  # keep reading, for the parts that can't be scanned
+        for pat in pats:
+            for m in pat.regex.finditer(piece.text):
+                if m.start() < piece.skip:
+                    continue  # reported with the previous piece
+                hit = m.group(0)
+                if any(a in hit or hit in a for a in allowed):
+                    continue
+                line = piece.line + piece.text.count("\n", 0, m.start())
+                make = error if pat.blocking else warning
                 issues.append(
-                    warning("privacy", "too large to scan whole; check the rest yourself", label)
+                    make("privacy", f"{pat.name} {hit!r} ({allow_hint})", f"{piece.label}:{line}")
                 )
-            for pat in pats:
-                for m in pat.regex.finditer(text):
-                    hit = m.group(0)
-                    if any(a in hit or hit in a for a in allowed):
-                        continue
-                    line = text.count("\n", 0, m.start()) + 1
-                    make = error if pat.blocking else warning
-                    issues.append(
-                        make(
-                            "privacy",
-                            f"{pat.name} {hit!r} ({allow_hint})",
-                            f"{label}:{line}",
-                        )
-                    )
-                    reported += 1
-                    if reported >= MAX_REPORTS_PER_FILE:
-                        break
+                reported += 1
                 if reported >= MAX_REPORTS_PER_FILE:
                     break
             if reported >= MAX_REPORTS_PER_FILE:
