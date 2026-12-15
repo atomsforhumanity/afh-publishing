@@ -43,6 +43,15 @@ change, so neither can the SI it links to:
   keeps `/<slug>/v<N>/...` working as a redirect forever, because the posts released before
   2026-12-08 print it.
 
+## Data releases
+
+Raw data that a post's numbers come from (run records, logs, outputs) is published, not kept
+privately: release it once, usually as archives, under its own slug (a Dataset post on The
+Stacks, or the post's own slug), and link to it from the posts and from later SI versions
+instead of copying it into each. Scripts in the publications repository read it from its
+published address. Copy what you need from the job-runner bucket into the release explicitly:
+that bucket deletes runs that aren't needed later.
+
 ## Releasing SI
 
 Setup (once): install the tool and ask Colton for the publications upload token. Put the token
@@ -83,7 +92,8 @@ What `si push` does:
   exactly as written: its `.listing` files are kept and its `%XX` file names are allowed,
   because `Store("https://publications.afh.org/<slug>/si/v<N>/store/")` reads them. The tool
   knows an export by qcstore's `manifest.json` with a `.listing` beside it.
-- It runs the privacy scan on every file, archives included, and blocks:
+- It runs the privacy scan on every file, and inside archives and compressed files, however
+  big (they are read as streams), and blocks:
   - home paths;
   - machine paths (`/nvme1/...`, `/srv/...`, `/scratch/...`, `/mnt/...`, `/tmp/...`);
   - private IP addresses;
@@ -201,3 +211,29 @@ Notes:
   3. Set `IMAGE_RESIZE` to `"1"`.
 - **Emergency removal:** a live version can only be taken down by hand, by deleting its
   `_release.json` in the bucket and purging the cache. Its address then returns 404.
+
+## Checking a post before it goes out
+
+A post's sources live in the private repository
+[atomsforhumanity/publications](https://github.com/atomsforhumanity/publications), one folder
+per post (`posts/<slug>/`, with a `publication.yaml`; its README has the layout).
+
+```
+afh-publish post check posts/<slug>   # before every `raven pubs push` and every release
+afh-publish post tag posts/<slug>     # after Colton releases a version on The Stacks
+```
+
+`post check` fails when:
+- an SI or data link points to a version that is only on staging, or isn't released at all;
+- a link goes to publications-staging.afh.org or to the drafts on public.afh.org;
+- The Stacks' latest version differs from the commit tagged for it: something was changed in
+  the web editor (text, title, abstract or tags) that the next push would drop. Until a post's
+  first tag exists, a difference is only a warning, because it can't tell edits made here
+  from edits made there;
+- the folder, or a folder it names under `shared:` (code it builds with, kept in another
+  post's folder), has uncommitted changes or unpushed commits.
+
+`post tag` checks that The Stacks has exactly the text here (figure paths aside: The Stacks
+keeps its own copies) and tags the commit `<slug>/v<N>`, so "what exactly was published" is
+one commit, and pushes the tag.
+

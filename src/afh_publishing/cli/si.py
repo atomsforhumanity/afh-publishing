@@ -167,8 +167,8 @@ def register(sub: SubParsers, parents: list[argparse.ArgumentParser] | None = No
     si_sub = s.add_subparsers(dest="si_command", required=True)
     t = si_sub.add_parser(
         "push",
-        help="release a folder of static files as <slug>/v<N>/ (live: once and for good)",
-        description="Release a folder as https://publications.afh.org/<slug>/v<N>/. The slug is "
+        help="release a folder of static files as <slug>/si/v<N>/ (live: once and for good)",
+        description="Release a folder as https://publications.afh.org/<slug>/si/v<N>/. The slug is "
         "the publication's slug on The Stacks and N the Stacks version it goes with. A live "
         "version can't be changed; try it on staging first with --staging.",
     )
