@@ -39,6 +39,11 @@ afh-publish si push si/ --slug result-claisen-chair-boat --version 1 --staging  
 afh-publish si push si/ --slug result-claisen-chair-boat --version 1             # release for good
 ```
 
+A post's own sources (its MyST, figure scripts and SI generators) live in the private
+[publications](https://github.com/atomsforhumanity/publications) repository;
+`afh-publish post check` checks one before it goes out, and `post tag` records the commit a
+released version was built from.
+
 ## For agents
 
 The `findings` skill in [research-skills](https://github.com/atomsforhumanity/research-skills)
