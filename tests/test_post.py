@@ -76,6 +76,8 @@ def folder(tmp_path: Path) -> Path:
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
     repo = tmp_path / "publications"
     git(tmp_path, "clone", "-q", str(remote), str(repo))
+    git(repo, "config", "user.name", "T")  # `post tag` makes an annotated tag
+    git(repo, "config", "user.email", "t@example.org")
     d = repo / "posts" / SLUG
     (d / "myst" / "figures").mkdir(parents=True)
     (d / "myst" / "paper.md").write_text(MYST)
