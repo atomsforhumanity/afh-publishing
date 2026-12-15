@@ -230,7 +230,8 @@ afh-publish post tag posts/<slug>     # after Colton releases a version on The S
   the web editor (text, title, abstract or tags) that the next push would drop. Until a post's
   first tag exists, a difference is only a warning, because it can't tell edits made here
   from edits made there;
-- the folder has uncommitted changes or unpushed commits.
+- the folder, or a folder it names under `shared:` (code it builds with, kept in another
+  post's folder), has uncommitted changes or unpushed commits.
 
 `post tag` checks that The Stacks has exactly the text here (figure paths aside: The Stacks
 keeps its own copies) and tags the commit `<slug>/v<N>`, so "what exactly was published" is

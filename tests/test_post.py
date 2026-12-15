@@ -191,3 +191,18 @@ def test_publication_yaml_is_checked(folder: Path) -> None:
         post.load(folder)
     with pytest.raises(PublishingError, match=r"no publication\.yaml"):
         post.load(folder / "myst")
+
+
+def test_shared_folders_must_be_committed_too(folder: Path) -> None:
+    other = folder.parent / "flagship"
+    (other / "scripts").mkdir(parents=True)
+    (other / "scripts" / "to_myst.py").write_text("print('hi')\n")
+    commit_and_push(folder.parent.parent, "flagship code")
+    (folder / "publication.yaml").write_text(f"slug: {SLUG}\nshared: [../flagship]\n")
+    commit_and_push(folder.parent.parent, "shared")
+    assert post.check(folder, FakeHttp()).issues == []
+    (other / "scripts" / "to_myst.py").write_text("print('changed')\n")
+    assert any("uncommitted" in m for m in messages(post.check(folder, FakeHttp()), "error"))
+    (folder / "publication.yaml").write_text(f"slug: {SLUG}\nshared: [../nope]\n")
+    with pytest.raises(PublishingError, match="is not a folder"):
+        post.load(folder)

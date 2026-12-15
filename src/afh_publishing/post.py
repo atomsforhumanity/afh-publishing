@@ -8,6 +8,7 @@ A post's folder holds `publication.yaml` and the MyST that `raven pubs push` sen
     myst: myst/paper.md                     # default: myst/paper.md
     si: linus-electronic-structure-program  # where its SI is released (default: slug)
     data: [https://publications.afh.org/<data-slug>/si/v1/]   # data releases it uses
+    shared: [../linus-electronic-structure-program]  # folders whose code it builds with
 
 `check` finds what went wrong with the first posts: SI links to versions that are only on
 staging (or not released at all), changes made in The Stacks' web editor that the next push
@@ -61,6 +62,7 @@ class Post:
     myst: Path
     si: str
     data: list[str] = field(default_factory=list)
+    shared: list[Path] = field(default_factory=list)  # other folders this post builds from
 
     @property
     def tag_prefix(self) -> str:
@@ -127,7 +129,13 @@ def load(folder: Path) -> Post:
     data = spec.get("data") or []
     if not isinstance(data, list) or not all(isinstance(d, str) for d in data):
         raise PublishingError(f"{spec_path}: data: expected a list of addresses")
-    return Post(folder=folder, slug=slug, myst=myst, si=si_slug, data=list(data))
+    shared = []
+    for rel in spec.get("shared") or []:
+        path = (folder / str(rel)).resolve()
+        if not path.is_dir():
+            raise PublishingError(f"{spec_path}: shared: {rel} is not a folder")
+        shared.append(path)
+    return Post(folder=folder, slug=slug, myst=myst, si=si_slug, data=list(data), shared=shared)
 
 
 def split(text: str) -> tuple[dict[str, Any], str]:
@@ -317,6 +325,8 @@ def check(folder: Path, http: Http | None = None) -> Report:
     post = load(folder)
     text = post.myst.read_text(encoding="utf-8")
     issues = git_issues(folder)
+    for other in post.shared:  # code this post builds from, kept in another post's folder
+        issues += git_issues(other)
     issues += link_issues(post, text, http)
     stacks, diff = stacks_issues(post, text, http)
     return Report(post, issues + stacks, diff)
